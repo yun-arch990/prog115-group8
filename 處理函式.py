@@ -1,9 +1,8 @@
 """Clean the CGM teaching slice and produce daily time-in-range summaries."""
 from pathlib import Path
-
 import pandas as pd
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path.cwd()
 DATA_PATH = BASE_DIR / "data" / "cgm_one_patient.csv"
 CLEANED_PATH = BASE_DIR / "data" / "cgm_cleaned.csv"
 DAILY_TIR_PATH = BASE_DIR / "data" / "daily_tir.csv"
