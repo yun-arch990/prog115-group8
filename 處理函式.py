@@ -759,12 +759,340 @@
 }
 先放一個範例：TIR（目標範圍內的比例）。換成你們題目需要的函式。
 """
+
+# COL = "血糖"
+
+# def tir(frame, low=70, high=180):
+    """回傳血糖在 low–high（含兩端）之間的百分比，取到小數第一位。"""
+#    if frame is None or len(frame) == 0:
+#        return None
+
+#    g = frame[COL]
+#    return round(g.between(low, high).mean() * 100, 1)
+    
+from pathlib import Path
+import numpy as np
+import pandas as pd
+
 COL = "血糖"
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+DAYS = pd.date_range("2021-07-30", "2021-08-06", name="日期")
+
+def load_and_clean(path=None):
+    if path is None:
+        path = DATA / "cgm_one_patient.csv"
+        if not path.exists():
+            path = ROOT / "cgm_one_patient.csv"
+
+    raw = pd.read_csv(path, encoding="utf-8-sig")
+
+    d = raw.rename(columns={
+        "date": "時間",
+        "CGM": COL
+    })[["時間", COL]].copy()
+
+    d["時間"] = pd.to_datetime(d["時間"], errors="coerce")
+    d[COL] = pd.to_numeric(d[COL], errors="coerce")
+
+    valid = (
+        d["時間"].dt.normalize().isin(DAYS)
+        & d[COL].between(40, 400)
+    )
+
+    d = d.loc[valid].drop_duplicates()
+    d = d.sort_values("時間").reset_index(drop=True)
+
+    if d["時間"].duplicated().any():
+        raise ValueError("同一時間有不同血糖值，請先核對資料")
+
+    d.attrs["排除筆數"] = len(raw) - len(d)
+
+    return d
 
 def tir(frame, low=70, high=180):
-    """回傳血糖在 low–high（含兩端）之間的百分比，取到小數第一位。"""
-    if frame is None or len(frame) == 0:
+    if frame is None or frame.empty:
         return None
 
-    g = frame[COL]
-    return round(g.between(low, high).mean() * 100, 1)
+    g = pd.to_numeric(frame[COL], errors="coerce")
+    g = g[g.between(40, 400)]
+
+    if g.empty:
+        return None
+
+    return round(float(np.mean(
+        (g >= low) & (g <= high)
+    )) * 100, 1)
+
+
+def daily_tir_table(frame, low=70, high=180):
+    day = pd.to_datetime(
+        frame["時間"], errors="coerce"
+    ).dt.normalize()
+
+    g = pd.to_numeric(frame[COL], errors="coerce")
+
+    valid = g.between(40, 400) & day.isin(DAYS)
+    hits = g[valid].between(low, high)
+
+    t = hits.groupby(day[valid]).agg(["size", "sum"])
+    t = t.reindex(DAYS, fill_value=0)
+
+    t.columns = ["有效讀數", "範圍內"]
+
+    n = t["有效讀數"]
+
+    t["TIR(%)"] = (
+        100 * t["範圍內"] / n.replace(0, np.nan)
+    ).round(1)
+
+    t["涵蓋率(%)"] = (100 * n / 96).round(1)
+    t["完整日"] = n == 96
+
+    return t
+
+
+def draw(df, t, low, high):
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager as fm
+
+    font = Path(
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    )
+
+    if not font.exists() and Path("/content").exists():
+        import subprocess
+
+        subprocess.run(
+            ["apt-get", "-qq", "update"],
+            check=True
+        )
+
+        subprocess.run(
+            ["apt-get", "-qq", "install", "-y", "fonts-noto-cjk"],
+            check=True
+        )
+
+    if font.exists():
+        fm.fontManager.addfont(str(font))
+        plt.rcParams["font.family"] = (
+            fm.FontProperties(fname=str(font)).get_name()
+        )
+    else:
+        plt.rcParams["font.family"] = [
+            "Microsoft JhengHei",
+            "PingFang TC",
+            "Noto Sans CJK TC"
+        ]
+
+    n = t["有效讀數"].sum()
+    k = t["範圍內"].sum()
+
+    if n == 0:
+        raise ValueError("這 8 天沒有有效資料")
+
+    overall = 100 * k / n
+
+    dates = [
+        f"{d.month}/{d.day}" for d in t.index
+    ]
+
+    labels = [
+        f"{v:.1f}%" if pd.notna(v) else "—"
+        for v in t["TIR(%)"]
+    ]
+
+    note = (
+        f"血糖 {low}–{high} mg/dL（含兩端）計入 TIR。"
+        f"有效範圍 40–400 mg/dL，採用 {n} 筆，"
+        f"排除 {df.attrs['排除筆數']} 筆。"
+    )
+
+    ink = "#272525"
+    red = "#8B3040"
+
+    plt.rcParams.update({
+        "text.color": ink,
+        "font.size": 12,
+        "figure.facecolor": "white"
+    })
+
+    fig, ax = plt.subplots(figsize=(9, 5.6))
+
+    fig.subplots_adjust(
+        left=.055, right=.945,
+        top=.86, bottom=.135
+    )
+
+    ax.axis("off")
+    ax.set_title("8 天量測筆數與TIR表", fontsize=17, pad=16)
+
+    rows = [
+        [dates[i], count, hits, labels[i]]
+        for i, (count, hits) in enumerate(
+            zip(t["有效讀數"], t["範圍內"])
+        )
+    ]
+
+    rows.append(["全期", n, k, f"{overall:.1f}%"])
+
+    table = ax.table(
+        cellText=rows,
+        colLabels=[
+            "日期（月/日）",
+            "量測筆數（筆）",
+            "目標範圍內（筆）",
+            "TIR（%）"
+        ],
+        cellLoc="center",
+        bbox=[0, 0, 1, 1],
+        edges="open"
+    )
+
+    table.auto_set_font_size(False)
+    table.set_fontsize(13)
+
+    for (r, c), cell in table.get_celld().items():
+        if r in (0, len(rows)):
+            cell.visible_edges = "TB"
+            cell.set_linewidth(.9)
+            cell.set_edgecolor("#555555")
+
+        if c == 3 and r > 0:
+            cell.get_text().set_color(red)
+
+    fig.text(.055, .045, note, fontsize=10.5)
+
+    fig.savefig(
+        DATA / "8天筆數與TIR摘要表.png",
+        dpi=240
+    )
+
+    plt.show()
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 5.8))
+
+    fig.subplots_adjust(
+        left=.105, right=.965,
+        top=.85, bottom=.255
+    )
+
+    ax.set_title(
+        "7/30 至 8/6 每日TIR趨勢折線圖",
+        fontsize=17,
+        pad=22
+    )
+
+    ax.set(
+        ylim=(0, 100),
+        xlim=(-.4, 7.4),
+        yticks=range(0, 101, 20)
+    )
+
+    ax.set_xticks(
+        range(8),
+        [
+            f"{d}\nn={count}"
+            for d, count in zip(dates, t["有效讀數"])
+        ]
+    )
+
+    ax.set_xlabel("日期（月/日）", labelpad=8)
+    ax.set_ylabel("TIR（%）", labelpad=8)
+
+    ax.spines[["top", "right"]].set_visible(False)
+
+    ax.grid(
+        axis="y",
+        color="#E5E5E5",
+        linewidth=.7
+    )
+
+    ax.axhline(
+        overall,
+        color="#686868",
+        ls="--",
+        lw=1.2,
+        label=f"全期 TIR {overall:.1f}%"
+    )
+
+    ax.legend(loc="upper right", frameon=False)
+
+    ax.plot(
+        range(8),
+        t["TIR(%)"],
+        "o-",
+        color=red,
+        lw=2,
+        ms=7,
+        clip_on=False
+    )
+
+    for i, y in enumerate(t["TIR(%)"]):
+        if y < 30 or (abs(y - overall) < 9 and y < overall):
+            offset = -19
+        else:
+            offset = 9
+
+        ax.annotate(
+            labels[i],
+            (i, y),
+            xytext=(0, offset),
+            textcoords="offset points",
+            ha="center",
+            fontsize=11
+        )
+
+    if (t["有效讀數"].iloc[[0, -1]] < 96).all():
+        note += " 首尾兩日未滿整天。"
+
+    fig.text(.06, .05, note, fontsize=10.5)
+
+    fig.savefig(
+        DATA / "每日TIR變化.png",
+        dpi=240
+    )
+
+    plt.show()
+    plt.close(fig)
+
+
+def main():
+    low, high = 70, 180
+
+    df = load_and_clean()
+    t = daily_tir_table(df, low, high)
+
+    if df.empty:
+        print("這 8 天沒有有效資料，無法計算 TIR。")
+        return
+
+    # 交叉驗證
+    assert t["有效讀數"].sum() == len(df)
+
+    assert t["範圍內"].sum() == sum(
+        low <= x <= high for x in df[COL]
+    )
+
+    DATA.mkdir(exist_ok=True)
+
+    df.to_csv(
+        DATA / "cgm_cleaned.csv",
+        index=False,
+        encoding="utf-8-sig"
+    )
+
+    t.to_csv(
+        DATA / "daily_tir.csv",
+        encoding="utf-8-sig"
+    )
+
+    print(t)
+    print(f"全期 TIR：{tir(df, low, high):.1f}%")
+
+    draw(df, t, low, high)
+
+
+if __name__ == "__main__":
+    main()
