@@ -1058,6 +1058,158 @@ def draw(df, t, low, high):
     plt.close(fig)
 
 
+# =====================================================================
+# [報告輔助] 中文字型設定（避免 Colab / 本機繪圖中文變方塊）
+# =====================================================================
+def _setup_cjk_font():
+    from matplotlib import font_manager as fm
+    import matplotlib.pyplot as plt
+
+    font = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+    if font.exists():
+        fm.fontManager.addfont(str(font))
+        plt.rcParams["font.family"] = fm.FontProperties(fname=str(font)).get_name()
+    else:
+        plt.rcParams["font.family"] = [
+            "Microsoft JhengHei",
+            "PingFang TC",
+            "Noto Sans CJK TC",
+        ]
+
+
+# =====================================================================
+# [報告圖表 3] 每日 TIR 長條圖（對應報告：每日波動與全期平均對照）
+# 產出檔案：data/每日TIR長條圖.png
+# 解釋重點：最高日（綠）、最低日（紅）、一般日（灰），疊加全期 TIR 虛線
+# =====================================================================
+def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
+    import matplotlib.pyplot as plt
+
+    _setup_cjk_font()  # [註記] 確保中文圖標正常顯示
+
+    valid_t = t.dropna(subset=["TIR(%)"])  # [註記] 排除缺資料日，避免誤判為 0% 最低日
+    if valid_t.empty:
+        raise ValueError("沒有可用的每日 TIR 資料可繪製長條圖")
+
+    n_total = t["有效讀數"].sum()
+    k_total = t["範圍內"].sum()
+    overall = 100 * k_total / n_total  # [註記] 全期 TIR 參考線
+
+    dates = [f"{d.month}/{d.day}" for d in t.index]
+    vals = t["TIR(%)"].fillna(0).tolist()
+    counts = t["有效讀數"].tolist()
+
+    max_day = valid_t["TIR(%)"].idxmax()  # [註記] 報告用：TIR 最高日
+    min_day = valid_t["TIR(%)"].idxmin()  # [註記] 報告用：TIR 最低日
+
+    colors = [
+        "#2E6F5E" if d == max_day else "#8B3040" if d == min_day else "#9AA5B1"
+        for d in t.index
+    ]
+
+    plt.rcParams.update({"text.color": "#272525", "figure.facecolor": "white"})
+    fig, ax = plt.subplots(figsize=(10, 5.6))
+
+    x = np.arange(len(dates))
+    bars = ax.bar(x, vals, color=colors, width=0.62)
+
+    ax.axhline(overall, color="#4A5568", ls="--", lw=1.4, label=f"全期 TIR {overall:.1f}%")
+    ax.set_ylim(0, 105)
+    ax.set_xticks(x)
+    ax.set_xticklabels([f"{d}\nn={c}" for d, c in zip(dates, counts)])
+    ax.set_xlabel("日期（月/日）", labelpad=8)
+    ax.set_ylabel("TIR（%）", labelpad=8)
+    ax.set_title("每日 TIR 長條圖（標示最高／最低日）", fontsize=16, pad=16)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", color="#E5E5E5", linewidth=0.7)
+    ax.legend(loc="upper right", frameon=False)
+
+    for bar, d in zip(bars, t.index):
+        v = t.loc[d, "TIR(%)"]
+        label = "—" if pd.isna(v) else f"{v:.1f}%"
+        y_pos = 0 if pd.isna(v) else v
+        ax.annotate(
+            label,
+            (bar.get_x() + bar.get_width() / 2, y_pos),
+            xytext=(0, 6),
+            textcoords="offset points",
+            ha="center",
+            fontsize=10.5,
+        )
+
+    note = (
+        f"目標範圍 {low}–{high} mg/dL。"
+        f"最高：{max_day.month}/{max_day.day}（{t.loc[max_day, 'TIR(%)']:.1f}%）；"
+        f"最低：{min_day.month}/{min_day.day}（{t.loc[min_day, 'TIR(%)']:.1f}%）。"
+    )
+    fig.text(0.06, 0.02, note, fontsize=10)
+    fig.subplots_adjust(left=0.1, right=0.96, top=0.88, bottom=0.2)
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi=240)
+    plt.show()
+    plt.close(fig)
+
+
+# =====================================================================
+# [報告圖表 4] TIR 最高與最低日比較圖（對應報告：極端日差距與原因討論）
+# 產出檔案：data/TIR最高最低日比較.png
+# 解釋重點：對照高低日百分比、分子/分母筆數與百分點差距
+# =====================================================================
+def draw_min_max_days(t, low=70, high=180, save_path=None):
+    import matplotlib.pyplot as plt
+
+    _setup_cjk_font()
+
+    valid_t = t.dropna(subset=["TIR(%)"])
+    if valid_t.empty:
+        raise ValueError("沒有可用的每日 TIR 資料可比較最高／最低日")
+
+    max_idx = valid_t["TIR(%)"].idxmax()
+    min_idx = valid_t["TIR(%)"].idxmin()
+    max_row = t.loc[max_idx]
+    min_row = t.loc[min_idx]
+
+    labels = [
+        f"最低日\n{min_idx.month}/{min_idx.day}\n(n={int(min_row['有效讀數'])})",
+        f"最高日\n{max_idx.month}/{max_idx.day}\n(n={int(max_row['有效讀數'])})",
+    ]
+    values = [float(min_row["TIR(%)"]), float(max_row["TIR(%)"])]
+    colors = ["#8B3040", "#2E6F5E"]
+
+    plt.rcParams.update({"text.color": "#272525", "figure.facecolor": "white"})
+    fig, ax = plt.subplots(figsize=(6.8, 5.2))
+
+    bars = ax.bar(labels, values, color=colors, width=0.48)
+    ax.set_ylim(0, 105)
+    ax.set_ylabel("TIR（%）", labelpad=8)
+    ax.set_title(f"TIR 最高與最低日比較（{low}–{high} mg/dL）", fontsize=15, pad=16)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", color="#E5E5E5", linewidth=0.7)
+
+    for bar, row in zip(bars, [min_row, max_row]):
+        txt = f"{row['TIR(%)']:.1f}%\n({int(row['範圍內'])}/{int(row['有效讀數'])} 筆)"
+        ax.annotate(
+            txt,
+            (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+            xytext=(0, 8),
+            textcoords="offset points",
+            ha="center",
+            fontsize=11,
+        )
+
+    diff = max_row["TIR(%)"] - min_row["TIR(%)"]  # [註記] 高低日差距（百分點）
+    fig.text(0.08, 0.03, f"高低日差距：{diff:.1f} 個百分點", fontsize=10.5)
+    fig.subplots_adjust(left=0.14, right=0.94, top=0.86, bottom=0.18)
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi=240)
+    plt.show()
+    plt.close(fig)
+
+    return min_idx, max_idx
+
+
 def main():
     low, high = 70, 180
 
@@ -1092,6 +1244,12 @@ def main():
     print(f"全期 TIR：{tir(df, low, high):.1f}%")
 
     draw(df, t, low, high)
+    draw_daily_tir_bar(t, low, high, save_path=DATA / "每日TIR長條圖.png")
+    min_day, max_day = draw_min_max_days(
+        t, low, high, save_path=DATA / "TIR最高最低日比較.png"
+    )
+    print(f"[報告摘要] 最低日：{min_day:%Y-%m-%d}（{t.loc[min_day, 'TIR(%)']:.1f}%）")
+    print(f"[報告摘要] 最高日：{max_day:%Y-%m-%d}（{t.loc[max_day, 'TIR(%)']:.1f}%）")
 
 
 if __name__ == "__main__":
