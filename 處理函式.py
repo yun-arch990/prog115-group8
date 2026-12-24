@@ -628,6 +628,7 @@
         "df_step1 = df_dirty.copy()\n",
         "raw_na = int(df_step1[\"Dietary intake\"].isna().sum())\n",
         "df_step1[\"Dietary intake\"] = df_step1[\"Dietary intake\"].replace(MISS_STRINGS, np.nan)\n",
+        "# 閱讀註記：將「未記錄」和「data not available」轉換成 NaN，讓程式能正確辨識缺失資料。\n",
         "true_na = int(df_step1[\"Dietary intake\"].isna().sum())\n",
         "\n",
         "cleaning_logs.append({\n",
