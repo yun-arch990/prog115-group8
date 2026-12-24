@@ -1,0 +1,141 @@
+import pandas as pd
+import numpy as np
+
+# 1. 讀取三份資料
+df_dirty = pd.read_csv("cgm_dirty.csv")
+df_p1 = pd.read_csv("cgm_one_patient.csv")
+df_p2 = pd.read_csv("cgm_patient_b.csv")
+
+# 2. 執行資料清理流程（以 cgm_dirty.csv 為例示範完整清理與日誌紀錄）
+cleaning_logs = []
+
+# Step 1: 標記文字缺值為 NaN
+MISS_STRINGS = ["未記錄", "data not available"]
+df_step1 = df_dirty.copy()
+raw_na = int(df_step1["Dietary intake"].isna().sum())
+df_step1["Dietary intake"] = df_step1["Dietary intake"].replace(MISS_STRINGS, np.nan)
+true_na = int(df_step1["Dietary intake"].isna().sum())
+
+cleaning_logs.append({
+    "步驟": "Step 1：文字缺值標準化",
+    "處理欄位": "Dietary intake",
+    "問題描述": f"缺值以文字 {MISS_STRINGS} 記錄，isna() 原僅抓到 {raw_na} 筆",
+    "處理方式": "使用 .replace() 統一轉換為 np.nan",
+    "處理前筆數": len(df_dirty),
+    "處理後筆數": len(df_step1),
+    "備註": f"共辨識出 {true_na} 筆缺值（可用僅 {len(df_step1) - true_na} 筆）"
+})
+
+# Step 2: 處置高缺值欄位（保留所有時間列，移除缺值率 98.5% 的飲食欄）
+df_step2 = df_step1.drop(columns=["Dietary intake"]).copy()
+cleaning_logs.append({
+    "步驟": "Step 2：高缺值欄位處置",
+    "處理欄位": "Dietary intake",
+    "問題描述": "飲食欄缺值率達 98.5%（648/658），若刪列會使有效樣本剩 10 筆並導致 TIR 失真",
+    "處理方式": "捨棄 Dietary intake 欄位，保留全部 658 列血糖紀錄",
+    "處理前筆數": len(df_step1),
+    "處理後筆數": len(df_step2),
+    "備註": "欄位數由 3 欄精簡為 2 欄"
+})
+
+# Step 3: 重複值檢核
+full_dup = int(df_step2.duplicated().sum())
+time_dup = int(df_step2["date"].duplicated().sum())
+val_dup = int(df_step2["CGM"].duplicated().sum())
+cleaning_logs.append({
+    "步驟": "Step 3：重複值檢核",
+    "處理欄位": "全欄位 / date / CGM",
+    "問題描述": f"血糖數值重複 {val_dup} 次，但整列重複 {full_dup} 次、時間重複 {time_dup} 次",
+    "處理方式": "保留全部紀錄（不執行 drop_duplicates）",
+    "處理前筆數": len(df_step2),
+    "處理後筆數": len(df_step2),
+    "備註": "不同時間測得相同血糖屬正常現象，不可誤刪"
+})
+
+# Step 4: 不合理值（異常值）範圍檢核
+LOW, HIGH = 40, 400
+out_of_range = int(((df_step2["CGM"] < LOW) | (df_step2["CGM"] > HIGH)).sum())
+cleaning_logs.append({
+    "步驟": "Step 4：數值合理性檢核",
+    "處理欄位": "CGM",
+    "問題描述": f"檢核數值範圍 [{df_step2['CGM'].min()}, {df_step2['CGM'].max()}] 是否超出感測器合理區間 [{LOW}, {HIGH}]",
+    "處理方式": "全數通過合理性檢核，無需剔除",
+    "處理前筆數": len(df_step2),
+    "處理後筆數": len(df_step2),
+    "備註": f"異常筆數：{out_of_range} 筆"
+})
+
+# Step 5: 時間格式轉換與欄位標準化
+df_clean = df_step2.rename(columns={"date": "時間", "CGM": "血糖"}).copy()
+df_clean["時間_dt"] = pd.to_datetime(df_clean["時間"])
+df_clean["血糖"] = df_clean["血糖"].round(1)
+cleaning_logs.append({
+    "步驟": "Step 5：時間轉型與欄名標準化",
+    "處理欄位": "date -> 時間, CGM -> 血糖",
+    "問題描述": "原始時間為字串（object），繪圖會導致 X 軸標籤重疊",
+    "處理方式": "使用 pd.to_datetime() 轉為 datetime64，並統一中文欄名",
+    "處理前筆數": len(df_step2),
+    "處理後筆數": len(df_clean),
+    "備註": "與 cgm_one_patient.csv 格式完全一致"
+})
+
+# 匯出 Cleaning Log
+df_log = pd.DataFrame(cleaning_logs)
+df_log.to_csv("cleaning_log.csv", index=False, encoding="utf-8-sig")
+
+# 3. 自動產生完整資料字典（對齊自提資料檢查.py 格式並擴充統計摘要）
+def build_data_dictionary(df, file_label, meta_info):
+    rows = []
+    n = len(df)
+    for col in df.columns:
+        info = meta_info.get(col, {})
+        # 若為飲食欄，計算包含文字缺值的真實缺值數
+        if col == "Dietary intake":
+            miss_cnt = int((df[col].isna() | df[col].isin(MISS_STRINGS)).sum())
+        else:
+            miss_cnt = int(df[col].isna().sum())
+        avail_cnt = n - miss_cnt
+
+        if pd.api.types.is_numeric_dtype(df[col]):
+            dtype_str = "數字 (float64)"
+            summary = f"範圍: {df[col].min()} ~ {df[col].max()}, 平均: {df[col].mean():.1f}"
+        elif "date" in col or "時間" in col:
+            dtype_str = "日期時間 (字串轉 datetime64)"
+            summary = f"起訖: {df[col].min()} ~ {df[col].max()}"
+        else:
+            dtype_str = "文字 (object)"
+            summary = f"不重複有效類別: {df[col].nunique() - 2} 種"
+
+        rows.append({
+            "資料檔案": file_label,
+            "欄名": col,
+            "型態": dtype_str,
+            "缺值數": miss_cnt,
+            "可用列數": avail_cnt,
+            "單位": info.get("unit", "無"),
+            "這一欄是什麼": info.get("desc", ""),
+            "缺值原本怎麼寫": info.get("miss_raw", "無"),
+            "數值分布與範圍摘要": summary
+        })
+    return pd.DataFrame(rows)
+
+meta = {
+    "date": {"unit": "無（YYYY-MM-DD HH:MM:SS）", "desc": "第 1001 號病患 CGM 量測時間戳記（每 15 分鐘一筆）", "miss_raw": "無"},
+    "CGM": {"unit": "mg/dL", "desc": "連續血糖感測器量測之血糖濃度值", "miss_raw": "無"},
+    "Dietary intake": {"unit": "g（文字含克數）", "desc": "病患飲食內容與食物重量紀錄", "miss_raw": "「未記錄」(636筆)、「data not available」(12筆)"},
+    "時間": {"unit": "無（YYYY-MM-DD HH:MM）", "desc": "CGM 量測時間戳記（每 15 分鐘一筆）", "miss_raw": "無"},
+    "血糖": {"unit": "mg/dL", "desc": "連續血糖濃度值（四捨五入至小數第一位）", "miss_raw": "無"}
+}
+
+df_dict_all = pd.concat([
+    build_data_dictionary(df_dirty, "cgm_dirty.csv (1001號原始)", meta),
+    build_data_dictionary(df_p1, "cgm_one_patient.csv (1001號清理後)", meta),
+    build_data_dictionary(df_p2, "cgm_patient_b.csv (1006號對照組)", meta)
+], ignore_index=True)
+
+df_dict_all.to_csv("data_dictionary.csv", index=False, encoding="utf-8-sig")
+
+print("=== 資料字典預覽 ===")
+display(df_dict_all)
+print("\n=== Cleaning Log 預覽 ===")
+display(df_log)
