@@ -1154,83 +1154,105 @@ def draw_min_max_days(t, low=70, high=180, save_path=None):
     return min_day, max_day
 
 
-# 進階延伸
-import numpy as np
-import pandas as pd
-from 處理函式 import load_and_clean, tir, daily_tir_table
+if __name__ == "__main__":
+    d = load_and_clean()
+    t = daily_tir_table(d)
 
-df = load_and_clean()
+    draw(d, t, 70, 180)
 
-tir_180 = tir(df)
-tir_140 = tir(df, low=70, high=140)
+    draw_daily_tir_bar(
+        t,
+        save_path=DATA / "每日TIR長條圖.png"
+    )
 
-print("=== 進階延伸：不同血糖目標範圍比較 ===")
-print(f"70–180 mg/dL：{tir_180:.1f}%")
-print(f"70–140 mg/dL：{tir_140:.1f}%")
+    draw_min_max_days(
+        t,
+        save_path=DATA / "TIR最高最低日比較.png"
+    )
 
-t180 = daily_tir_table(df, low=70, high=180)
-t140 = daily_tir_table(df, low=70, high=140)
 
-result = pd.DataFrame({
-    "有效讀數": t180["有效讀數"],
-    "70–180 TIR(%)": t180["TIR(%)"],
-    "70–140 TIR(%)": t140["TIR(%)"]
-})
+    # 進階延伸
+    import numpy as np
+    import pandas as pd
 
-result["差距(百分點)"] = np.round(
-    (t180["範圍內"] - t140["範圍內"])
-    / t180["有效讀數"].replace(0, np.nan) * 100, 1
-)
+    df = load_and_clean()
 
-gap = np.mean(
-    (df["血糖"] > 140) & (df["血糖"] <= 180)
-) * 100
+    tir_180 = tir(df)
+    tir_140 = tir(df, low=70, high=140)
 
-print(f"整體 TIR 差距：{gap:.1f} 個百分點")
-print("\n每日 TIR 比較")
-print(result)
+    print("=== 進階延伸：不同血糖目標範圍比較 ===")
+    print(f"70–180 mg/dL：{tir_180:.1f}%")
+    print(f"70–140 mg/dL：{tir_140:.1f}%")
 
-import matplotlib.pyplot as plt
+    t180 = daily_tir_table(df, low=70, high=180)
+    t140 = daily_tir_table(df, low=70, high=140)
 
-dates = pd.to_datetime(result.index).strftime("%m/%d")
-x = np.arange(len(result))
-width = 0.35
+    result = pd.DataFrame({
+        "有效讀數": t180["有效讀數"],
+        "70–180 TIR(%)": t180["TIR(%)"],
+        "70–140 TIR(%)": t140["TIR(%)"]
+    })
 
-fig, ax = plt.subplots(figsize=(12, 6))
+    result["差距(百分點)"] = np.round(
+        (t180["範圍內"] - t140["範圍內"])
+        / t180["有效讀數"].replace(0, np.nan) * 100, 1
+    )
 
-bars1 = ax.bar(
-    x - width / 2,
-    result["70–180 TIR(%)"],
-    width,
-    label="70–180 mg/dL",
-    color="#64849A"
-)
+    gap = np.mean(
+        (df["血糖"] > 140) & (df["血糖"] <= 180)
+    ) * 100
 
-bars2 = ax.bar(
-    x + width / 2,
-    result["70–140 TIR(%)"],
-    width,
-    label="70–140 mg/dL",
-    color="#C49A76"
-)
+    print(f"整體 TIR 差距：{gap:.1f} 個百分點")
+    print("\n每日 TIR 比較")
+    print(result)
 
-ax.bar_label(bars1, fmt="%.1f%%", padding=3, fontsize=9)
-ax.bar_label(bars2, fmt="%.1f%%", padding=3, fontsize=9)
+    import matplotlib.pyplot as plt
 
-ax.set_title("Daily TIR Comparison", fontsize=16)
-ax.set_xlabel("Date")
-ax.set_ylabel("TIR (%)")
-ax.set_xticks(x)
-ax.set_xticklabels(dates)
-ax.set_ylim(0, 115)
-ax.set_yticks(np.arange(0, 101, 20))
+    dates = pd.to_datetime(result.index).strftime("%m/%d")
+    x = np.arange(len(result))
+    width = 0.35
 
-ax.set_axisbelow(True)
-ax.grid(axis="y", linestyle="--", alpha=0.25)
-ax.spines["top"].set_visible(False)
-ax.spines["right"].set_visible(False)
-ax.legend(frameon=False)
+    fig, ax = plt.subplots(figsize=(12, 6))
 
-plt.tight_layout()
-plt.savefig("TIR_comparison.png", dpi=300, bbox_inches="tight")
-plt.show()
+    bars1 = ax.bar(
+        x - width / 2,
+        result["70–180 TIR(%)"],
+        width,
+        label="70–180 mg/dL",
+        color="#64849A"
+    )
+
+    bars2 = ax.bar(
+        x + width / 2,
+        result["70–140 TIR(%)"],
+        width,
+        label="70–140 mg/dL",
+        color="#C49A76"
+    )
+
+    ax.bar_label(bars1, fmt="%.1f%%", padding=3, fontsize=9)
+    ax.bar_label(bars2, fmt="%.1f%%", padding=3, fontsize=9)
+
+    ax.set_title("Daily TIR Comparison", fontsize=16)
+    ax.set_xlabel("Date")
+    ax.set_ylabel("TIR (%)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(dates)
+    ax.set_ylim(0, 115)
+    ax.set_yticks(np.arange(0, 101, 20))
+
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", linestyle="--", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(frameon=False)
+
+    plt.tight_layout()
+    plt.savefig(
+        DATA / "TIR_comparison.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+    plt.show()
+
+
