@@ -1058,8 +1058,12 @@ def draw(df, t, low, high):
     plt.close(fig)
 
 
-# 設定字型
+from pathlib import Path
+import matplotlib.pyplot as plt
+import pandas as pd
 
+
+# 設定字型
 def _set_font(plt):
     from matplotlib import font_manager as fm
 
@@ -1069,14 +1073,11 @@ def _set_font(plt):
         plt.rcParams["font.family"] = fm.FontProperties(fname=str(font)).get_name()
     else:
         plt.rcParams["font.family"] = ["Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC"]
-
+    plt.rcParams["axes.unicode_minus"] = False
 
 
 # 每日 TIR 長條圖
-
 def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
-    import matplotlib.pyplot as plt
-
     _set_font(plt)
     valid = t.dropna(subset=["TIR(%)"])
     if valid.empty:
@@ -1084,12 +1085,12 @@ def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
 
     dates = [f"{d.month}/{d.day}" for d in t.index]
     values = t["TIR(%)"].fillna(0)
-    overall = 100 * t["範圍內"].sum() / t["有效讀數"].sum()
+    total_reads = t["有效讀數"].sum()
+    overall = (100 * t["範圍內"].sum() / total_reads) if total_reads else 0.0
 
     max_day = valid["TIR(%)"].idxmax()  # 最高日
     min_day = valid["TIR(%)"].idxmin()  # 最低日
 
-    # 柱子的顏色
     colors = [
         "#2E6F5E" if d == max_day else "#8B3040" if d == min_day else "#9AA5B1"
         for d in t.index
@@ -1103,24 +1104,26 @@ def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
     plt.ylabel("TIR（%）")
     plt.legend()
 
-    # 在每根柱子上方寫出 TIR 數值
     for bar, v in zip(bars, t["TIR(%)"]):
         txt = "—" if pd.isna(v) else f"{v:.1f}%"
-        plt.text(bar.get_x() + bar.get_width() / 2, (0 if pd.isna(v) else v) + 1.5, txt, ha="center")
+        plt.text(
+            bar.get_x() + bar.get_width() / 2,
+            (0 if pd.isna(v) else v) + 1.5,
+            txt,
+            ha="center",
+        )
 
     plt.tight_layout()
     if save_path is not None:
-        plt.savefig(save_path, dpi=200)
+        out = Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(out, dpi=200)
     plt.show()
     plt.close()
 
 
-
-# TIR 最高與最低日比較圖 
-
+# TIR 最高與最低日比較圖
 def draw_min_max_days(t, low=70, high=180, save_path=None):
-    import matplotlib.pyplot as plt
-
     _set_font(plt)
     valid = t.dropna(subset=["TIR(%)"])
     if valid.empty:
@@ -1138,13 +1141,14 @@ def draw_min_max_days(t, low=70, high=180, save_path=None):
     plt.title(f"最高與最低日比較（{low}–{high}）")
     plt.ylabel("TIR（%）")
 
-    # 寫出 TIR 數值
     for bar, v in zip(bars, values):
         plt.text(bar.get_x() + bar.get_width() / 2, v + 1.5, f"{v:.1f}%", ha="center")
 
     plt.tight_layout()
     if save_path is not None:
-        plt.savefig(save_path, dpi=200)
+        out = Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(out, dpi=200)
     plt.show()
     plt.close()
     return min_day, max_day
