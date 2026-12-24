@@ -23,11 +23,14 @@ assert daily["有效讀數"].tolist() == [30, 96, 96, 96, 96, 96, 96, 52], "每�
 assert daily["完整日"].tolist() == [False, True, True, True, True, True, True, False], "首尾日應標示不完整，中間 6 日應完整"
 assert daily["TIR(%)"].tolist() == [100.0, 32.3, 27.1, 11.5, 38.5, 29.2, 53.1, 73.1], "每日 TIR 與預期不符"
 
-assert (
-    Path("data/每日TIR長條圖.png").exists()
-    and Path("data/TIR最高最低日比較.png").exists()
-), "缺少 TIR 圖表輸出檔"
-
+for p in [
+    Path("data/每日TIR長條圖.png"),
+    Path("data/TIR最高最低日比較.png"),
+    Path("data/8天筆數與TIR摘要表.png"),
+    Path("data/每日TIR變化.png"),
+]:
+    
+    assert p.exists() and p.stat().st_size > 0, f"缺少或為空檔的圖表：{p}"
 import pandas as pd
 
 # T1：邊界值與四捨五入
