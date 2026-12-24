@@ -643,6 +643,7 @@
         "\n",
         "# Step 2: 處置高缺值欄位（保留所有時間列，移除缺值率 98.5% 的飲食欄）\n",
         "df_step2 = df_step1.drop(columns=[\"Dietary intake\"]).copy()\n",
+        "# 閱讀註記：因為 Dietary intake 欄位有 98.5% 的資料缺失，因此選擇刪除欄位而不是刪除資料列，避免血糖樣本大量減少。\n",
         "cleaning_logs.append({\n",
         "    \"步驟\": \"Step 2：高缺值欄位處置\",\n",
         "    \"處理欄位\": \"Dietary intake\",\n",
