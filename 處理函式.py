@@ -1057,9 +1057,9 @@ def draw(df, t, low, high):
     plt.show()
     plt.close(fig)
 
-# =====================================================================
-# 設定中文字型
-# =====================================================================
+
+# 設定字型
+
 def _set_font(plt):
     from matplotlib import font_manager as fm
 
@@ -1071,9 +1071,9 @@ def _set_font(plt):
         plt.rcParams["font.family"] = ["Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC"]
 
 
-# =====================================================================
-# 【圖 3】每日 TIR 長條圖
-# =====================================================================
+
+# 每日 TIR 長條圖
+
 def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
     import matplotlib.pyplot as plt
 
@@ -1115,9 +1115,9 @@ def draw_daily_tir_bar(t, low=70, high=180, save_path=None):
     plt.close()
 
 
-# =====================================================================
-# 【圖 4】TIR 最高與最低日比較圖 
-# =====================================================================
+
+# TIR 最高與最低日比較圖 
+
 def draw_min_max_days(t, low=70, high=180, save_path=None):
     import matplotlib.pyplot as plt
 
