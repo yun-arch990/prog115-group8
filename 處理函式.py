@@ -763,7 +763,7 @@
 # COL = "血糖"
 
 # def tir(frame, low=70, high=180):
-    """回傳血糖在 low–high（含兩端）之間的百分比，取到小數第一位。"""
+#    """回傳血糖在 low–high（含兩端）之間的百分比，取到小數第一位。"""
 #    if frame is None or len(frame) == 0:
 #        return None
 
